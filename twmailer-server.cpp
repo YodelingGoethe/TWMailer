@@ -82,16 +82,16 @@ static bool handleLogin(LineReader &in, const int fd, std::string &session_usern
     return sendAll(fd, "OK\n");
 }
 
-static bool handleSend(LineReader &in, const int fd) {
-    std::string sender, receiver, subject, line, body;
-    if (!in.readLine(sender) || !in.readLine(receiver) || !in.readLine(subject)) return false;
+static bool handleSend(LineReader &in, const int fd, std::string &session_username) {
+    std::string receiver, subject, line, body;
+    if (!in.readLine(receiver) || !in.readLine(subject)) return false;
     while (true) {
         if (!in.readLine(line)) return false;
         if (line == ".") break;
         body += line + "\n";
     }
-    if (!validate_username(sender) || !validate_username(receiver) || subject.size() > 80) {
-        std::cerr << "SEND rejected: Invalid sender/receiver/subject" << std::endl;
+    if (session_username.empty() || !validate_username(receiver) || subject.size() > 80) {
+        std::cerr << "SEND rejected: not logged in / invalid receiver / subject too long" << std::endl;
         return sendAll(fd, "ERR\n");
     }
     if (const File_Lock lock(lock_path(receiver), LOCK_EX); !lock.ok()) return sendAll(fd, "ERR\n"); // Create exclusive lock & return ERR if locking failed
@@ -100,7 +100,7 @@ static bool handleSend(LineReader &in, const int fd) {
     const auto messages = get_messages(receiver);
     long next = messages.empty() ? 1 : strtol(messages.back().stem().string().c_str(), nullptr, 10) + 1;
     std::ofstream out(spool/receiver/(std::to_string(next)+".msg"));
-    out << sender << "\n" << receiver << "\n" << subject << "\n" << body << std::flush;
+    out << session_username << "\n" << receiver << "\n" << subject << "\n" << body << std::flush;
     if (!out) {
         std::cerr << "Failed to write to message file" << std::endl;
         return sendAll(fd, "ERR\n");
@@ -108,15 +108,13 @@ static bool handleSend(LineReader &in, const int fd) {
     return sendAll(fd, "OK\n");
 }
 
-static bool handleList(LineReader &in, const int fd) {
-    std::string username;
-    if (!in.readLine(username)) return false;
-    if (!validate_username(username)) return sendAll(fd, "0\n");
+static bool handleList(LineReader &in, const int fd, std::string &session_username) {
+    if (session_username.empty()) return sendAll(fd, "0\n");
     std::ostringstream out;
     {
         // Create shared lock while reading the messages & release it before sending to avoid unnecessary locking while nothing is being read any more
-        if (const File_Lock lock(lock_path(username), LOCK_SH); !lock.ok()) return sendAll(fd, "0\n");
-        auto messages = get_messages(username);
+        if (const File_Lock lock(lock_path(session_username), LOCK_SH); !lock.ok()) return sendAll(fd, "0\n");
+        auto messages = get_messages(session_username);
         out << messages.size() << "\n";
         for (const auto &message: messages) {
             std::ifstream file(message);
@@ -130,28 +128,28 @@ static bool handleList(LineReader &in, const int fd) {
     return sendAll(fd, out.str());
 }
 
-static bool handleRead(LineReader &in, const int fd) {
-    std::string username, message_number;
-    if (!in.readLine(username) || !in.readLine(message_number)) return false;
-    if (!validate_username(username)) return sendAll(fd, "ERR\n");
+static bool handleRead(LineReader &in, const int fd, std::string &session_username) {
+    std::string message_number;
+    if (!in.readLine(message_number)) return false;
+    if (session_username.empty()) return sendAll(fd, "ERR\n");
     std::stringstream ss;
     {
         // Same as handle list, shared lock while reading, which is released before sending
-        const File_Lock lock(lock_path(username), LOCK_SH);
+        const File_Lock lock(lock_path(session_username), LOCK_SH);
         std::filesystem::path path;
-        if (!lock.ok() || !find_message(username, message_number, path)) return sendAll(fd, "ERR\n");
+        if (!lock.ok() || !find_message(session_username, message_number, path)) return sendAll(fd, "ERR\n");
         std::ifstream file(path);
         ss << file.rdbuf();
     }
     return sendAll(fd, "OK\n" + ss.str() + ".\n");
 }
 
-static bool handleDel(LineReader &in, const int fd) {
-    std::string username, message_number;
-    if (!in.readLine(username) || !in.readLine(message_number)) return false;
-    if (!validate_username(username)) return sendAll(fd, "ERR\n");
-    const File_Lock lock(lock_path(username), LOCK_EX);
-    if (std::filesystem::path path; !lock.ok() || !find_message(username, message_number, path) || !std::filesystem::remove(path))
+static bool handleDel(LineReader &in, const int fd, const std::string &session_username) {
+    std::string message_number;
+    if (!in.readLine(message_number)) return false;
+    if (session_username.empty()) return sendAll(fd, "ERR\n");
+    const File_Lock lock(lock_path(session_username), LOCK_EX);
+    if (std::filesystem::path path; !lock.ok() || !find_message(session_username, message_number, path) || !std::filesystem::remove(path))
         return sendAll(fd, "ERR\n");
     return sendAll(fd, "OK\n");
 }
@@ -163,10 +161,10 @@ static void serve_client(const int fd) {
     while (in.readLine(cmd)) {
         bool ok;
         if (cmd == "LOGIN") ok = handleLogin(in, fd, session_username);
-        else if (cmd == "SEND") ok = handleSend(in, fd);
-        else if (cmd == "LIST") ok = handleList(in, fd);
-        else if (cmd == "READ") ok = handleRead(in, fd);
-        else if (cmd == "DEL") ok = handleDel(in, fd);
+        else if (cmd == "SEND") ok = handleSend(in, fd, session_username);
+        else if (cmd == "LIST") ok = handleList(in, fd, session_username);
+        else if (cmd == "READ") ok = handleRead(in, fd, session_username);
+        else if (cmd == "DEL") ok = handleDel(in, fd, session_username);
         else if (cmd == "QUIT") { std::cout << "QUIT" << std::endl; return; }
         else { std::cerr << "Unknown command: " << cmd << std::endl; ok = sendAll(fd, "ERR\n"); }
         if (!ok) { std::cerr << "Failed to send" << std::endl; return; }
