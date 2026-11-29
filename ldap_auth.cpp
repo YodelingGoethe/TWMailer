@@ -1,6 +1,6 @@
 #include "ldap_auth.h"
 #include <iostream>
-#include <ldap.h>
+#include <ldap.h> //OpenLDAP C-API
 
 using namespace std;
 
