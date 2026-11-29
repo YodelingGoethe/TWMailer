@@ -101,8 +101,9 @@ int main(int argc, char* argv[])
                 speak green "Logged in as " << field1 << "\n" resetc;
             }else
             {
-                speak red "Login failed\n" resetc;
+                speak red "Login failed.\n" resetc;
             }
+            //TODO add response handeling for 1 minute lockout
         }
         else if (cmd == "SEND")
         {
