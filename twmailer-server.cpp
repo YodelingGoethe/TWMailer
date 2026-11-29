@@ -159,14 +159,15 @@ int main(const int argc, const char **argv) {
         }
         std::cout << "Client connected:" << inet_ntoa(client_address.sin_addr) << std::endl;
         const pid_t pid = fork();
-        if (pid == 0) //if
+        if (pid == 0)
         {
             close(server_socket); //child does not accept new connection
             serve_client(fd);
             close(fd);
             std::cout << "Client disconnected" << std::endl;
-            _exit(0); //_exit doesnt run any cleanup which is unnecessary for a fork because a the parent does it anyway.
-        }if (pid < 0)
+            _exit(0); //_exit doesn't run any clean-up which is unnecessary for a fork because the parent does it anyway.
+        }
+        if (pid < 0)
         {
             perror("fork");
             close(fd);
