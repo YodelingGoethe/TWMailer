@@ -108,7 +108,7 @@ static bool handleSend(LineReader &in, const int fd, std::string &session_userna
     return sendAll(fd, "OK\n");
 }
 
-static bool handleList(LineReader &in, const int fd, std::string &session_username) {
+static bool handleList(const int fd, std::string &session_username) {
     if (session_username.empty()) return sendAll(fd, "0\n");
     std::ostringstream out;
     {
@@ -162,7 +162,7 @@ static void serve_client(const int fd) {
         bool ok;
         if (cmd == "LOGIN") ok = handleLogin(in, fd, session_username);
         else if (cmd == "SEND") ok = handleSend(in, fd, session_username);
-        else if (cmd == "LIST") ok = handleList(in, fd, session_username);
+        else if (cmd == "LIST") ok = handleList(fd, session_username);
         else if (cmd == "READ") ok = handleRead(in, fd, session_username);
         else if (cmd == "DEL") ok = handleDel(in, fd, session_username);
         else if (cmd == "QUIT") { std::cout << "QUIT" << std::endl; return; }
