@@ -28,7 +28,7 @@ bool ldap_authenticate(const string &username, const string &password)
     {
         const string bind_dn = "uid=" + username + ",ou=people,dc=technikum-wien,dc=at";
         BerValue credentials;
-        credentials.bv_val = const_cast<char *>(password.c_str()); //Has to be a char* for the C api
+        credentials.bv_val = const_cast<char *>(password.c_str()); //Has to be a char* for the OpenLDAP C-API
         credentials.bv_len = password.size();
         BerValue *server_credentials = nullptr;
         rc = ldap_sasl_bind_s(ldap, bind_dn.c_str(), LDAP_SASL_SIMPLE, &credentials, nullptr, nullptr, &server_credentials);
