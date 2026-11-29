@@ -80,6 +80,7 @@ static bool handleSend(LineReader &in, const int fd) {
         std::cerr << "SEND rejected: Invalid sender/receiver/subject" << std::endl;
         return sendAll(fd, "ERR\n");
     }
+    if (const File_Lock lock(lock_path(receiver), LOCK_EX); !lock.ok()) return sendAll(fd, "ERR\n"); // Create exclusive lock & return ERR if locking failed
     std::error_code ec;
     std::filesystem::create_directories(spool/receiver , ec);
     const auto messages = get_messages(receiver);
