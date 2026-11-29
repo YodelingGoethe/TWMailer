@@ -140,7 +140,7 @@ int main(int argc, char* argv[])
             }else
             {
                 loggedIn = false;
-                speak red "Login failed.\n" resetc;
+                speak red "Login failed. Maybe you forgot to turn on your VPN? Otherwise login information was incorrect.\n" resetc;
             }
             //TODO add response handeling for 1 minute lockout
         }else if (cmd == "QUIT" || cmd == "q")
