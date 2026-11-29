@@ -99,15 +99,19 @@ static bool handleList(LineReader &in, const int fd) {
     if (!in.readLine(username)) return false;
     if (!validate_username(username)) return sendAll(fd, "0\n");
     std::ostringstream out;
-    auto messages = get_messages(username);
-    out << messages.size() << "\n";
-    for (const auto &message: messages) {
-        std::ifstream file(message);
-        std::string sender, receiver, subject;
-        std::getline(file, sender);
-        std::getline(file, receiver);
-        std::getline(file, subject);
-        out << subject << "\n";
+    {
+        // Create shared lock while reading the messages & release it before sending to avoid unnecessary locking while nothing is being read any more
+        if (const File_Lock lock(lock_path(username), LOCK_SH); !lock.ok()) return sendAll(fd, "0\n");
+        auto messages = get_messages(username);
+        out << messages.size() << "\n";
+        for (const auto &message: messages) {
+            std::ifstream file(message);
+            std::string sender, receiver, subject;
+            std::getline(file, sender);
+            std::getline(file, receiver);
+            std::getline(file, subject);
+            out << subject << "\n";
+        }
     }
     return sendAll(fd, out.str());
 }
