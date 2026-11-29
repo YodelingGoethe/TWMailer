@@ -139,7 +139,8 @@ static bool handleSend(LineReader &in, const int fd, std::string &session_userna
         std::cerr << "SEND rejected: not logged in / invalid receiver / subject too long" << std::endl;
         return sendAll(fd, "ERR\n");
     }
-    if (const File_Lock lock(lock_path(receiver), LOCK_EX); !lock.ok()) return sendAll(fd, "ERR\n"); // Create exclusive lock & return ERR if locking failed
+    const File_Lock lock(lock_path(receiver), LOCK_EX);
+    if (!lock.ok()) return sendAll(fd, "ERR\n");
     std::error_code ec;
     std::filesystem::create_directories(spool/receiver , ec);
     const auto messages = get_messages(receiver);
