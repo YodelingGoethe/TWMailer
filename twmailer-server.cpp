@@ -69,6 +69,19 @@ static bool find_message(const std::string &username, const std::string &number,
     return true;
 }
 
+static bool handleLogin(LineReader &in, const int fd, std::string &session_username) {
+    std::string username, password;
+    if (!in.readLine(username) || !in.readLine(password)) return false;
+    session_username.clear();
+    if (!validate_username(username) || !ldap_authenticate(username, password)) {
+        std::cerr << "Login failed: " << username << std::endl;
+        return sendAll(fd, "ERR\n");
+    }
+    session_username = username;
+    std::cout << "Login valid: " << session_username << std::endl;
+    return sendAll(fd, "OK\n");
+}
+
 static bool handleSend(LineReader &in, const int fd) {
     std::string sender, receiver, subject, line, body;
     if (!in.readLine(sender) || !in.readLine(receiver) || !in.readLine(subject)) return false;
@@ -146,9 +159,11 @@ static bool handleDel(LineReader &in, const int fd) {
 static void serve_client(const int fd) {
     LineReader in(fd);
     std::string cmd;
+    std::string session_username;
     while (in.readLine(cmd)) {
         bool ok;
-        if (cmd == "SEND") ok = handleSend(in, fd);
+        if (cmd == "LOGIN") ok = handleLogin(in, fd, session_username);
+        else if (cmd == "SEND") ok = handleSend(in, fd);
         else if (cmd == "LIST") ok = handleList(in, fd);
         else if (cmd == "READ") ok = handleRead(in, fd);
         else if (cmd == "DEL") ok = handleDel(in, fd);
