@@ -6,7 +6,7 @@ using namespace std;
 
 #define error cerr <<
 
-bool ldap_authenticate(const std::string &username, const std::string &password)
+bool ldap_authenticate(const string &username, const string &password)
 {
     if (password.empty())
     {
