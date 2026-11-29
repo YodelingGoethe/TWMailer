@@ -125,8 +125,13 @@ int main(int argc, char* argv[])
             {
                 error red "Something went wrong, check connection to server.\n" resetc;
                 break;
+            }if (line=="OK") //forgot this check earlier, intermediate printed message sent everytime.
+            {
+                speak green "Message sent." << "\n" resetc;
+            }else
+            {
+                speak red "Sending failed...\n" resetc;
             }
-            speak green "Message sent." << "\n" resetc;
 
         }else if (cmd =="LIST")
         {
@@ -134,6 +139,10 @@ int main(int argc, char* argv[])
             {
                 error "Something went wrong, check connection to server.\n";
                 break;
+            }
+            if (line=="ERR")
+            {
+                speak red "Not logged in\n" resetc;
             }
             speak line << " messages\n";
             int n = std::atoi(line.c_str());
@@ -155,6 +164,9 @@ int main(int argc, char* argv[])
             if (line=="OK")
             {
                 printmessages(in);
+            }else
+            {
+                speak red "Message does not exist.\n" resetc;
             }
         }else if (cmd =="DEL")
         {
