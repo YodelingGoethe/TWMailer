@@ -6,11 +6,37 @@
 #include <ostream>
 #include <ranges>
 #include <vector>
+#include <sys/file.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 
 static std::filesystem::path spool;
+
+// This helper class acts as a RAII-wrapper around flock(), so that the lock is automatically released when the scope where it was created is left
+class File_Lock {
+public:
+    File_Lock(const std::filesystem::path &path, const int op) : fd(open(path.c_str(), O_RDWR | O_CREAT, 0664)) {
+        if (fd >= 0 && flock(fd, op) != 0) {
+            close(fd);
+            fd = -1;
+        }
+    }
+    ~File_Lock() {
+        if (fd >= 0) close(fd);
+    }
+    File_Lock(const File_Lock &) = delete; // When copied, the destructor would close the fd twice
+    File_Lock &operator=(const File_Lock &) = delete;
+
+    [[nodiscard]] bool ok() const { return fd >= 0; }
+
+private:
+    int fd;
+};
+
+static std::filesystem::path lock_path(const std::string &username) {
+    return spool / (username + ".lock");
+}
 
 static bool validate_username(const std::string &username) {
     if (username.empty() || username.size() > 8) return false;
