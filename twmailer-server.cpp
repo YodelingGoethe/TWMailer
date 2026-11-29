@@ -114,13 +114,33 @@ static bool find_message(const std::string &username, const std::string &number,
     return true;
 }
 
-static bool handleLogin(LineReader &in, const int fd, std::string &session_username) {
+static bool handleLogin(LineReader &in, const int fd, std::string &session_username, const std::string &ip) {
     std::string username, password;
     if (!in.readLine(username) || !in.readLine(password)) return false;
-    session_username.clear();
-    if (!validate_username(username) || !ldap_authenticate(username, password)) {
-        std::cerr << "Login failed: " << username << std::endl;
-        return sendAll(fd, "ERR\n");
+    session_username.clear(); // Logout the current user if there is one already logged in
+    if (!validate_username(username)) return sendAll(fd, "ERR\n");
+    {
+        const File_Lock lock(blacklist_lock_path(), LOCK_EX);
+        if (!lock.ok()) return sendAll(fd, "ERR\n");
+        const time_t now = std::time(nullptr);
+        Login_Records records = load_records(now);
+        // Check if blacklisted before asking LDAP
+        if (is_blacklisted(records, ip, now)) {
+            std::cout << "Login refused, IP blacklisted: " << ip << std::endl;
+            return sendAll(fd, "ERR\n");
+        }
+        if (ldap_authenticate(username, password)) {
+            records.erase({ip, username});
+        }
+        else {
+            if (auto &[fails, locked_until] = records[ {ip, username}]; ++fails >= MAX_LOGIN_ATTEMPTS) {
+                locked_until = now + BLACKLIST_SECONDS;
+                std::cout << "Blacklisting " << ip << " for " << BLACKLIST_SECONDS << " seconds" << std::endl;
+            }
+            if (!save_records(records)) std::cerr << "Failed to save blacklist" << std::endl;
+            std::cout << "Login failed: " << username << std::endl;
+            return sendAll(fd, "ERR\n");
+        }
     }
     session_username = username;
     std::cout << "Login valid: " << session_username << std::endl;
@@ -200,13 +220,13 @@ static bool handleDel(LineReader &in, const int fd, const std::string &session_u
     return sendAll(fd, "OK\n");
 }
 
-static void serve_client(const int fd) {
+static void serve_client(const int fd, const std::string &ip) {
     LineReader in(fd);
     std::string cmd;
     std::string session_username;
     while (in.readLine(cmd)) {
         bool ok;
-        if (cmd == "LOGIN") ok = handleLogin(in, fd, session_username);
+        if (cmd == "LOGIN") ok = handleLogin(in, fd, session_username, ip);
         else if (cmd == "SEND") ok = handleSend(in, fd, session_username);
         else if (cmd == "LIST") ok = handleList(fd, session_username);
         else if (cmd == "READ") ok = handleRead(in, fd, session_username);
@@ -255,12 +275,13 @@ int main(const int argc, const char **argv) {
             perror("accept");
             break;
         }
-        std::cout << "Client connected:" << inet_ntoa(client_address.sin_addr) << std::endl;
+        std::string client_ip = inet_ntoa(client_address.sin_addr);
+        std::cout << "Client connected:" << client_ip << std::endl;
         const pid_t pid = fork();
         if (pid == 0)
         {
             close(server_socket); //child does not accept new connection
-            serve_client(fd);
+            serve_client(fd, client_ip);
             close(fd);
             std::cout << "Client disconnected" << std::endl;
             _exit(0); //_exit doesn't run any clean-up which is unnecessary for a fork because the parent does it anyway.
