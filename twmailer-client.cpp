@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include "common.h"
+#include "mypw.h"
 
 #define  speak std::cout<<
 #define error std::cerr <<
@@ -73,7 +74,7 @@ int main(int argc, char* argv[])
     }
     LineReader in(fd); //this reads the server replies from the socket.
     speak green "Connected successfully.\n" resetc;
-    speak "Possible Commands: SEND, LIST, READ, DEL, QUIT (q)\n";
+    speak "Possible Commands: LOGIN, SEND, LIST, READ, DEL, QUIT (q)\n";
 
     std::string cmd;
     std::string field1;
@@ -83,13 +84,33 @@ int main(int argc, char* argv[])
     std::string msg;
     while (askinput("", cmd))
     {
-        if (cmd == "SEND")
+        if (cmd =="LOGIN")
         {
-            if (!askinput("Sender: ", field1) || !askinput("Reciever: ", field2) || !askinput("Subject (max. 80 chars): ", field3))
+            if (!askinput("Username: ", field1))
             {
                 break;
             }
-            msg = "SEND\n" + field1 + "\n" + field2 + "\n" + field3 + "\n"; //looks kinda ugly but task pdf wants fields seperated by line.
+            field2 = getpass();
+            if (!sendAll(fd, "LOGIN\n" + field1 + "\n" + field2 + "\n")|| !in.readLine(line))
+            {
+                error red "Something went wrong, check the server connection.\n" resetc;
+                break;
+            }
+            if (line=="OK")
+            {
+                speak green "Logged in as " << field1 << "\n" resetc;
+            }else
+            {
+                speak red "Login failed\n" resetc;
+            }
+        }
+        else if (cmd == "SEND")
+        {
+            if (!askinput("Reciever: ", field2) || !askinput("Subject (max. 80 chars): ", field3))
+            {
+                break;
+            }
+            msg = "SEND\n" + field2 + "\n" + field3 + "\n"; //looks kinda ugly but task pdf wants fields seperated by line.
             speak "Message (end with single line containing .\".\"): ";
             while (std::getline(std::cin, line))
             {
@@ -109,11 +130,7 @@ int main(int argc, char* argv[])
 
         }else if (cmd =="LIST")
         {
-            if (!askinput("Username: ", field1))
-            {
-                break;
-            }
-            if (!sendAll(fd, "LIST\n" + field1 + "\n")|| !in.readLine(line))
+            if (!sendAll(fd, "LIST\n")|| !in.readLine(line))
             {
                 error "Something went wrong, check connection to server.\n";
                 break;
@@ -126,11 +143,11 @@ int main(int argc, char* argv[])
             }
         }else if (cmd =="READ")
         {
-            if (!askinput("Username: ", field1)|| !askinput("Message id: ", field2))
+            if (!askinput("Message id: ", field2))
             {
                 break;
             }
-            if (!sendAll(fd, "READ\n"+field1+"\n"+field2+"\n") || !in.readLine(line))
+            if (!sendAll(fd, "READ\n"+field2+"\n") || !in.readLine(line))
             {
                 error "Something went wrong, check connection to server.\n";
                 break;
@@ -141,11 +158,11 @@ int main(int argc, char* argv[])
             }
         }else if (cmd =="DEL")
         {
-            if (!askinput("Username: ", field1)|| !askinput("Message id: ", field2))
+            if (!askinput("Message id: ", field2))
             {
                 break;
             }
-            if (!sendAll(fd, "DEL\n" + field1 + "\n" + field2 + "\n")|| !in.readLine(line))
+            if (!sendAll(fd, "DEL\n" + field2 + "\n")|| !in.readLine(line))
             {
                 error red "Something went wrong, check connection to server.\n" resetc;
                 break;
