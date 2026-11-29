@@ -53,7 +53,7 @@ static Login_Records load_records(const time_t now) {
     std::string ip, username;
     Login_Record record;
     while (file >> ip >> username >> record.fails >> record.locked_until) {
-        if (record.locked_until <= now) continue; // Drop expired entries
+        if (record.locked_until != 0 && record.locked_until <= now) continue; // Drop expired entries, keep pending fail counters
         records[{ip, username}] = record;
     }
     return records;
