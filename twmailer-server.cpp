@@ -10,6 +10,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include "ldap_auth.h"
 
 static std::filesystem::path spool;
 
