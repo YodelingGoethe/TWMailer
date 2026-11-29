@@ -37,7 +37,42 @@ static void printmessages(LineReader &in)
         speak line << "\n";
     }
 }
-
+bool logincheck(bool loggedIn)
+{
+    if (!loggedIn)
+    {
+        speak red "You cannot do that without logging in!\n" resetc;
+    }
+    return loggedIn;
+}
+enum class Inboxstate {
+    ConnectionError,
+    Empty,
+    NotEmpty,
+};
+static Inboxstate zeromessagecheck(const int fd, LineReader &in, std::string cmd)
+{
+    std::string line;
+    if (!sendAll(fd, "LIST\n") || !in.readLine(line))
+    {
+        error red "Something went wrong. Check the server connection.\n" resetc;
+        return Inboxstate::ConnectionError;
+    }
+    if (line == "ERR")
+    {
+        speak red "Not logged in\n" resetc;
+        return Inboxstate::Empty;
+    }
+    int messagecount = std::atoi(line.c_str());
+    for (int i = 0; i < messagecount && in.readLine(line); i++){}   //I have to read the lines even though i
+    //dont do anything with them, otherwise the buffer stays filled with garbage
+    if (messagecount == 0)
+    {
+        speak blue "No Messages to " + cmd + ". Ask your friends to send you some!\n" resetc;
+        return Inboxstate::Empty;
+    }
+    return Inboxstate::NotEmpty;
+}
 int main(int argc, char* argv[])
 {
     if (argc != 3)
@@ -74,7 +109,6 @@ int main(int argc, char* argv[])
     }
     LineReader in(fd); //this reads the server replies from the socket.
     speak green "Connected successfully.\n" resetc;
-    speak "Possible Commands: LOGIN, SEND, LIST, READ, DEL, QUIT (q)\n";
 
     std::string cmd;
     std::string field1;
@@ -82,7 +116,10 @@ int main(int argc, char* argv[])
     std::string field3;
     std::string line;
     std::string msg;
-    while (askinput("", cmd))
+    bool loggedIn = false;
+    speak red "Not logged in yet.\n" resetc;
+    speak "Possible Commands until you log in: LOGIN, QUIT (q)\n";
+    while (!loggedIn && askinput("", cmd))
     {
         if (cmd =="LOGIN")
         {
@@ -98,15 +135,42 @@ int main(int argc, char* argv[])
             }
             if (line=="OK")
             {
+                loggedIn = true;
                 speak green "Logged in as " << field1 << "\n" resetc;
             }else
             {
+                loggedIn = false;
                 speak red "Login failed.\n" resetc;
             }
             //TODO add response handeling for 1 minute lockout
+        }else if (cmd == "QUIT" || cmd == "q")
+        {
+            speak green "Quitting...\n" resetc;
+            sendAll(fd, "QUIT\n");
+            break;
+        }else if (cmd == "SEND" || cmd == "LIST" || cmd == "READ" || cmd == "DEL")
+        {
+            speak red "You have to be logged in for this action.\n" resetc;
+        }else
+        {
+            speak red "Something went wrong. Maybe your command does not exist? Try again.\n" resetc;
+        }
+    }
+    if (!loggedIn)
+    {
+        close(fd);
+        return 0;
+    }
+    speak "Possible Commands: SEND, LIST, READ, DEL, QUIT (q)\n";
+    while (askinput("", cmd))
+    {
+        if (cmd =="LOGIN" && loggedIn)
+        {
+            speak green "You are already logged in.\n" resetc;
         }
         else if (cmd == "SEND")
         {
+            if (!logincheck(loggedIn)){continue;}
             if (!askinput("Reciever: ", field2) || !askinput("Subject (max. 80 chars): ", field3))
             {
                 break;
@@ -136,6 +200,7 @@ int main(int argc, char* argv[])
 
         }else if (cmd =="LIST")
         {
+            if (!logincheck(loggedIn)){continue;}
             if (!sendAll(fd, "LIST\n")|| !in.readLine(line))
             {
                 error "Something went wrong, check connection to server.\n";
@@ -144,22 +209,33 @@ int main(int argc, char* argv[])
             if (line=="ERR")
             {
                 speak red "Not logged in\n" resetc;
+                continue;
+            }
+            int n = std::atoi(line.c_str());
+            if (n==0)
+            {
+                speak blue "No Messages to list. Ask your friends to send you some!\n" resetc;
+                continue;
             }
             speak line << " messages\n";
-            int n = std::atoi(line.c_str());
             for (int i = 1; i<=n && in.readLine(line); i++)
             {
                 speak i << ": " << line << "\n";
             }
         }else if (cmd =="READ")
         {
+            if (!logincheck(loggedIn)){continue;}
+            const Inboxstate state = zeromessagecheck(fd, in, "read");
+            if (state == Inboxstate::ConnectionError){break;}
+            if (state == Inboxstate::Empty){continue;}
+
             if (!askinput("Message id: ", field2))
             {
                 break;
             }
             if (!sendAll(fd, "READ\n"+field2+"\n") || !in.readLine(line))
             {
-                error "Something went wrong, check connection to server.\n";
+                error red "Something went wrong, check connection to server.\n";
                 break;
             }
             if (line=="OK")
@@ -171,6 +247,10 @@ int main(int argc, char* argv[])
             }
         }else if (cmd =="DEL")
         {
+            if (!logincheck(loggedIn)){continue;}
+            const Inboxstate state = zeromessagecheck(fd, in, "delete");
+            if (state == Inboxstate::ConnectionError){break;}
+            if (state == Inboxstate::Empty){continue;}
             if (!askinput("Message id: ", field2))
             {
                 break;
