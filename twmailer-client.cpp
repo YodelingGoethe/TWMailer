@@ -27,7 +27,7 @@ static void printmessages(LineReader &in)
     in.readLine(line);
     speak blue << "Sender: " << resetc << line << "\n";
     in.readLine(line);
-    speak blue << "Reciever: " << resetc << line << "\n";
+    speak blue << "Receiver: " << resetc << line << "\n";
     in.readLine(line);
     speak blue << "Subject: " << resetc << line << "\n";
     //this works because i know exactly what the first three lines of the server answer are going to be.
