@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <ostream>
 #include <ranges>
 #include <vector>
@@ -11,8 +12,12 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include "ldap_auth.h"
+#define MAX_LOGIN_ATTEMPTS 3
+#define BLACKLIST_SECONDS 60
 
 static std::filesystem::path spool;
+static std::filesystem::path blacklist_path() { return spool / ".blacklist"; }
+static std::filesystem::path blacklist_lock_path() { return spool / ".blacklist.lock"; }
 
 // This helper class acts as a RAII-wrapper around flock(), so that the lock is automatically released when the scope where it was created is left
 class File_Lock {
@@ -34,6 +39,46 @@ public:
 private:
     int fd;
 };
+
+struct Login_Record {
+    int fails = 0;
+    time_t locked_until = 0;
+};
+// The key is composed of ip & username, since login attempts are counted per user & ip
+using Login_Records = std::map<std::pair<std::string,std::string>, Login_Record>;
+
+static Login_Records load_records(const time_t now) {
+    Login_Records records;
+    std::ifstream file(blacklist_path());
+    std::string ip, username;
+    Login_Record record;
+    while (file >> ip >> username >> record.fails >> record.locked_until) {
+        if (record.locked_until <= now) continue; // Drop expired entries
+        records[{ip, username}] = record;
+    }
+    return records;
+}
+
+static bool save_records(const Login_Records &records) {
+    const std::filesystem::path tmp = spool / "blacklist.tmp";
+    {
+        std::ofstream file(tmp);
+        for (auto &[key, record]: records) {
+            file << key.first << ' ' << key.second << ' ' << record.fails << ' ' << record.locked_until << '\n';
+        }
+        file.flush();
+        if (!file.good()) return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, blacklist_path(), ec);
+    return !ec;
+}
+
+static bool is_blacklisted(const Login_Records &records, const std::string &ip, const time_t now) {
+    return std::any_of(records.begin(), records.end(), [&](const auto &record) {
+        return record.first.first == ip && record.second.locked_until > now;
+    });
+}
 
 static std::filesystem::path lock_path(const std::string &username) {
     return spool / (username + ".lock");
