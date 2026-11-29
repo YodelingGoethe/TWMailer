@@ -131,6 +131,10 @@ static bool handleLogin(LineReader &in, const int fd, std::string &session_usern
         }
         if (ldap_authenticate(username, password)) {
             records.erase({ip, username});
+            if (!save_records(records))//save records to properly reset the counter on successful login.
+            {
+                std::cerr << "Failed to save blacklist" << std::endl;
+            }
         }
         else {
             if (auto &[fails, locked_until] = records[ {ip, username}]; ++fails >= MAX_LOGIN_ATTEMPTS) {
