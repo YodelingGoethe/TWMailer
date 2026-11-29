@@ -119,6 +119,7 @@ static bool handleList(LineReader &in, const int fd) {
 static bool handleRead(LineReader &in, const int fd) {
     std::string username, message_number;
     if (!in.readLine(username) || !in.readLine(message_number)) return false;
+    if (!validate_username(username)) return sendAll(fd, "ERR\n");
     std::filesystem::path path;
     if (!find_message(username, message_number, path)) return sendAll(fd, "ERR\n");
     std::ifstream file(path);
