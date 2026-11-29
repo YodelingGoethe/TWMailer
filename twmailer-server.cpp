@@ -8,6 +8,7 @@
 #include <vector>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <unistd.h>
 
 static std::filesystem::path spool;
 
@@ -130,6 +131,7 @@ int main(const int argc, const char **argv) {
     std::filesystem::create_directories(spool, ec);
     if (ec) { std::cerr << "Failed to create spool directory: " << ec.message() << std::endl; return 1; }
     signal(SIGPIPE, SIG_IGN); // We ignore a SIGPIPE, so that a disappeared client doesn't kill the server
+    signal(SIGCHLD, SIG_IGN); //same reason as above
     int server_socket = socket(AF_INET, SOCK_STREAM, 0);
     if (server_socket < 0) { perror("socket"); return 1; }
     // Set the socket-option "Reuse Address", so that the server can reuse its port immediately after restarting & bypasses the default TCP "TIME_WAIT"
@@ -156,9 +158,19 @@ int main(const int argc, const char **argv) {
             break;
         }
         std::cout << "Client connected:" << inet_ntoa(client_address.sin_addr) << std::endl;
-        serve_client(fd);
-        close(fd);
-        std::cout << "Client disconnected" << std::endl;
+        const pid_t pid = fork();
+        if (pid == 0) //if
+        {
+            close(server_socket); //child does not accept new connection
+            serve_client(fd);
+            close(fd);
+            std::cout << "Client disconnected" << std::endl;
+            _exit(0); //_exit doesnt run any cleanup which is unnecessary for a fork because a the parent does it anyway.
+        }if (pid < 0)
+        {
+            perror("fork");
+            close(fd);
+        }
     }
     close(server_socket);
     return 0;
