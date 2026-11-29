@@ -45,7 +45,34 @@ bool logincheck(bool loggedIn)
     }
     return loggedIn;
 }
-
+enum class Inboxstate {
+    ConnectionError,
+    Empty,
+    NotEmpty,
+};
+static Inboxstate zeromessagecheck(const int fd, LineReader &in, std::string cmd)
+{
+    std::string line;
+    if (!sendAll(fd, "LIST\n") || !in.readLine(line))
+    {
+        error red "Something went wrong. Check the server connection.\n" resetc;
+        return Inboxstate::ConnectionError;
+    }
+    if (line == "ERR")
+    {
+        speak red "Not logged in\n" resetc;
+        return Inboxstate::Empty;
+    }
+    int messagecount = std::atoi(line.c_str());
+    for (int i = 0; i < messagecount && in.readLine(line); i++){}   //I have to read the lines even though i
+    //dont do anything with them, otherwise the buffer stays filled with garbage
+    if (messagecount == 0)
+    {
+        speak blue "No Messages to " + cmd + ". Ask your friends to send you some!\n" resetc;
+        return Inboxstate::Empty;
+    }
+    return Inboxstate::NotEmpty;
+}
 int main(int argc, char* argv[])
 {
     if (argc != 3)
@@ -184,8 +211,13 @@ int main(int argc, char* argv[])
                 speak red "Not logged in\n" resetc;
                 continue;
             }
-            speak line << " messages\n";
             int n = std::atoi(line.c_str());
+            if (n==0)
+            {
+                speak blue "No Messages to list. Ask your friends to send you some!\n" resetc;
+                continue;
+            }
+            speak line << " messages\n";
             for (int i = 1; i<=n && in.readLine(line); i++)
             {
                 speak i << ": " << line << "\n";
@@ -193,31 +225,17 @@ int main(int argc, char* argv[])
         }else if (cmd =="READ")
         {
             if (!logincheck(loggedIn)){continue;}
-            if (!sendAll(fd, "LIST\n")|| !in.readLine(line))
-            {
-                error "Something went wrong, check connection to server.\n";
-                break;
-            }
-            if (line=="ERR")
-            {
-                speak red "Not logged in\n" resetc;
-                continue;
-            }
-            int messagecount = std::atoi(line.c_str());
-            for (int i = 0; i< messagecount && in.readLine(line); i++){}    //I have to read the lines even though i
-            //dont do anything with them, otherwise the buffer stays filled with garbage
-            if (messagecount==0)
-            {
-                speak blue "No Messages to read. Ask your friends to send you some!\n" resetc;
-                continue;
-            }
+            const Inboxstate state = zeromessagecheck(fd, in, "read");
+            if (state == Inboxstate::ConnectionError){break;}
+            if (state == Inboxstate::Empty){continue;}
+
             if (!askinput("Message id: ", field2))
             {
                 break;
             }
             if (!sendAll(fd, "READ\n"+field2+"\n") || !in.readLine(line))
             {
-                error "Something went wrong, check connection to server.\n";
+                error red "Something went wrong, check connection to server.\n";
                 break;
             }
             if (line=="OK")
@@ -230,6 +248,9 @@ int main(int argc, char* argv[])
         }else if (cmd =="DEL")
         {
             if (!logincheck(loggedIn)){continue;}
+            const Inboxstate state = zeromessagecheck(fd, in, "delete");
+            if (state == Inboxstate::ConnectionError){break;}
+            if (state == Inboxstate::Empty){continue;}
             if (!askinput("Message id: ", field2))
             {
                 break;
