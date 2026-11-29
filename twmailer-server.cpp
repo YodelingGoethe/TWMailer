@@ -120,11 +120,15 @@ static bool handleRead(LineReader &in, const int fd) {
     std::string username, message_number;
     if (!in.readLine(username) || !in.readLine(message_number)) return false;
     if (!validate_username(username)) return sendAll(fd, "ERR\n");
-    std::filesystem::path path;
-    if (!find_message(username, message_number, path)) return sendAll(fd, "ERR\n");
-    std::ifstream file(path);
     std::stringstream ss;
-    ss << file.rdbuf();
+    {
+        // Same as handle list, shared lock while reading, which is released before sending
+        const File_Lock lock(lock_path(username), LOCK_SH);
+        std::filesystem::path path;
+        if (!lock.ok() || !find_message(username, message_number, path)) return sendAll(fd, "ERR\n");
+        std::ifstream file(path);
+        ss << file.rdbuf();
+    }
     return sendAll(fd, "OK\n" + ss.str() + ".\n");
 }
 
