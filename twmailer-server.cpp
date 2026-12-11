@@ -244,9 +244,9 @@ static void serve_client(const int fd, const std::string &ip) {
     }
 }
 
-void shutdownHandler(int sig)
+void shutdownHandler(int)
 {
-    std::cout << "\nShutting down..." << std::endl;
+    std::cout << "\rShutting down...\n" << std::endl;   //carriage return to block the bad looking "^C" that gets printed to console when doing Ctrl+C
     IS_RUNNING = false;
 }
 
@@ -263,8 +263,11 @@ int main(const int argc, const char **argv) {
     if (ec) { std::cerr << "Failed to create spool directory: " << ec.message() << std::endl; return 1; }
     signal(SIGPIPE, SIG_IGN); // We ignore a SIGPIPE, so that a disappeared client doesn't kill the server
     signal(SIGCHLD, SIG_IGN); //same reason as above
-    void (*shutdown)(int)= &shutdownHandler;
-    signal(SIGINT, shutdown);
+    struct sigaction sa{};
+    sa.sa_handler = shutdownHandler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, nullptr);
     int server_socket = socket(AF_INET, SOCK_STREAM, 0);
     if (server_socket < 0) { perror("socket"); return 1; }
     // Set the socket-option "Reuse Address", so that the server can reuse its port immediately after restarting & bypasses the default TCP "TIME_WAIT"
@@ -282,7 +285,6 @@ int main(const int argc, const char **argv) {
     std::cout << "Listening on port " << port << std::endl;
 
     while (IS_RUNNING) {
-
         while (true)    //this while loop is so that we don't keep the program blocked waiting for children
         {
             pid_t pid = waitpid(-1, nullptr, WNOHANG);
@@ -322,7 +324,6 @@ int main(const int argc, const char **argv) {
     }
     while (true)
     {
-
         pid_t pid = wait(nullptr);
         if (pid == -1 || errno == ECHILD) break;
     }
