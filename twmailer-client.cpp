@@ -142,7 +142,6 @@ int main(int argc, char* argv[])
                 loggedIn = false;
                 speak red "Login failed. Maybe you forgot to turn on your VPN? Otherwise login information was incorrect.\n" resetc;
             }
-            //TODO add response handeling for 1 minute lockout
         }else if (cmd == "QUIT" || cmd == "q")
         {
             speak green "Quitting...\n" resetc;
@@ -217,7 +216,7 @@ int main(int argc, char* argv[])
                 speak blue "No Messages to list. Ask your friends to send you some!\n" resetc;
                 continue;
             }
-            speak line << " messages\n";
+            speak blue << line << resetc << " messages\n";
             for (int i = 1; i<=n && in.readLine(line); i++)
             {
                 speak i << ": " << line << "\n";

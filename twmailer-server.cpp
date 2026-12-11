@@ -12,12 +12,15 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include "ldap_auth.h"
+#include <sys/wait.h>
+#include <errno.h>
 #define MAX_LOGIN_ATTEMPTS 3
 #define BLACKLIST_SECONDS 60
 
 static std::filesystem::path spool;
 static std::filesystem::path blacklist_path() { return spool / ".blacklist"; }
 static std::filesystem::path blacklist_lock_path() { return spool / ".blacklist.lock"; }
+bool IS_RUNNING=true;
 
 // This helper class acts as a RAII-wrapper around flock(), so that the lock is automatically released when the scope where it was created is left
 class File_Lock {
@@ -241,6 +244,12 @@ static void serve_client(const int fd, const std::string &ip) {
     }
 }
 
+void shutdownHandler(int sig)
+{
+    std::cout << "\nShutting down..." << std::endl;
+    IS_RUNNING = false;
+}
+
 int main(const int argc, const char **argv) {
     if (argc != 3) {
         std::cerr << "Usage: " << argv[0] << "<port> <mail-spool-directory>" << std::endl;
@@ -254,6 +263,8 @@ int main(const int argc, const char **argv) {
     if (ec) { std::cerr << "Failed to create spool directory: " << ec.message() << std::endl; return 1; }
     signal(SIGPIPE, SIG_IGN); // We ignore a SIGPIPE, so that a disappeared client doesn't kill the server
     signal(SIGCHLD, SIG_IGN); //same reason as above
+    void (*shutdown)(int)= &shutdownHandler;
+    signal(SIGINT, shutdown);
     int server_socket = socket(AF_INET, SOCK_STREAM, 0);
     if (server_socket < 0) { perror("socket"); return 1; }
     // Set the socket-option "Reuse Address", so that the server can reuse its port immediately after restarting & bypasses the default TCP "TIME_WAIT"
@@ -270,7 +281,20 @@ int main(const int argc, const char **argv) {
     if (listen(server_socket, 5) < 0) { perror("listen"); return 1; }
     std::cout << "Listening on port " << port << std::endl;
 
-    while (true) {
+    while (IS_RUNNING) {
+
+        while (true)    //this while loop is so that we don't keep the program blocked waiting for children
+        {
+            pid_t pid = waitpid(-1, nullptr, WNOHANG);
+            if (pid==0)
+            {
+                break;
+            }
+            if (errno == ECHILD)
+            {
+                break;
+            }
+        }
         sockaddr_in client_address{};
         socklen_t client_address_length = sizeof(client_address);
         int fd = accept(server_socket, reinterpret_cast<sockaddr*>(&client_address), &client_address_length);
@@ -295,6 +319,12 @@ int main(const int argc, const char **argv) {
             perror("fork");
             close(fd);
         }
+    }
+    while (true)
+    {
+
+        pid_t pid = wait(nullptr);
+        if (pid == -1 || errno == ECHILD) break;
     }
     close(server_socket);
     return 0;
